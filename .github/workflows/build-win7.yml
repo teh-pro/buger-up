@@ -40,11 +40,12 @@ jobs:
       - name: Build Release-ddraw and Release-winmm (Win32 / Win7 target)
         shell: pwsh
         run: |
-          $sln = (Get-ChildItem -Filter "*.sln" | Select-Object -First 1).Name
-          if (-not $sln) { throw "No .sln file found in repository root." }
+          $proj = (Get-ChildItem -Filter "*.vcxproj" -Recurse | Where-Object { $_.Name -notlike "*SDL*" } | Select-Object -First 1).FullName
+          if (-not $proj) { throw "No main .vcxproj file found." }
+          Write-Host "Building project: $proj"
 
-          msbuild $sln /p:Configuration="Release-ddraw" /p:Platform="Win32" /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
-          msbuild $sln /p:Configuration="Release-winmm" /p:Platform="Win32" /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
+          msbuild $proj /p:Configuration="Release-ddraw" /p:Platform="Win32" /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
+          msbuild $proj /p:Configuration="Release-winmm" /p:Platform="Win32" /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
 
       - name: Package Windows 7 DLLs
         shell: pwsh
@@ -52,13 +53,16 @@ jobs:
           New-Item -ItemType Directory -Force -Path "release_win7\ddraw_proxy" | Out-Null
           New-Item -ItemType Directory -Force -Path "release_win7\winmm_proxy" | Out-Null
 
-          Get-ChildItem -Path "_bin\Release" -Filter "SDL3.dll" | ForEach-Object {
+          Get-ChildItem -Path "_bin" -Recurse -Filter "SDL3.dll" | ForEach-Object {
             Copy-Item $_.FullName "release_win7\ddraw_proxy\" -Force
             Copy-Item $_.FullName "release_win7\winmm_proxy\" -Force
           }
 
-          Copy-Item "_bin\Release\ddraw.dll" "release_win7\ddraw_proxy\" -Force
-          Copy-Item "_bin\Release\winmm.dll" "release_win7\winmm_proxy\" -Force
+          $ddraw = Get-ChildItem -Path "_bin" -Recurse -Filter "ddraw.dll" | Select-Object -First 1
+          $winmm = Get-ChildItem -Path "_bin" -Recurse -Filter "winmm.dll" | Select-Object -First 1
+
+          if ($ddraw) { Copy-Item $ddraw.FullName "release_win7\ddraw_proxy\" -Force }
+          if ($winmm) { Copy-Item $winmm.FullName "release_win7\winmm_proxy\" -Force }
 
       - name: Upload Windows 7 Artifact
         uses: actions/upload-artifact@v4
