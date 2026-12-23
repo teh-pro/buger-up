@@ -1,0 +1,67 @@
+name: Build Bugger-Up (Windows 7 Win32)
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [ main, master ]
+
+jobs:
+  build-win7:
+    runs-on: windows-latest
+
+    steps:
+      - name: Checkout repository with submodules
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Setup MSBuild
+        uses: microsoft/setup-msbuild@v2
+
+      - name: Patch proxy/winmm.h for Windows 7 loader compatibility
+        shell: pwsh
+        run: |
+          $winmmHeader = Get-Content "proxy/winmm.h" -Raw
+          $win10Only = @("NotifyCallbackData", "WOWAppExit")
+          $matches = [regex]::Matches($winmmHeader, 'winmm_FunctionNames\[\d+\]\s*=\s*"([^"]+)"')
+          $lines = @(
+            "#pragma once",
+            "#include <Windows.h>",
+            "inline void winmm_InitProxies() {}"
+          )
+          foreach ($m in $matches) {
+            $fn = $m.Groups[1].Value
+            if ($fn -notin $win10Only) {
+              $lines += "#pragma comment(linker, `"/export:$fn=C:\\Windows\\System32\\winmm.$fn`")"
+            }
+          }
+          Set-Content -Path "proxy/winmm.h" -Value ($lines -join "`r`n") -Encoding ASCII
+
+      - name: Build Release-ddraw and Release-winmm (Win32 / Win7 target)
+        shell: pwsh
+        run: |
+          $sln = (Get-ChildItem -Filter "*.sln" | Select-Object -First 1).Name
+          if (-not $sln) { throw "No .sln file found in repository root." }
+
+          msbuild $sln /p:Configuration="Release-ddraw" /p:Platform="Win32" /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
+          msbuild $sln /p:Configuration="Release-winmm" /p:Platform="Win32" /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
+
+      - name: Package Windows 7 DLLs
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force -Path "release_win7\ddraw_proxy" | Out-Null
+          New-Item -ItemType Directory -Force -Path "release_win7\winmm_proxy" | Out-Null
+
+          Get-ChildItem -Path "_bin\Release" -Filter "SDL3.dll" | ForEach-Object {
+            Copy-Item $_.FullName "release_win7\ddraw_proxy\" -Force
+            Copy-Item $_.FullName "release_win7\winmm_proxy\" -Force
+          }
+
+          Copy-Item "_bin\Release\ddraw.dll" "release_win7\ddraw_proxy\" -Force
+          Copy-Item "_bin\Release\winmm.dll" "release_win7\winmm_proxy\" -Force
+
+      - name: Upload Windows 7 Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BuggerUp-Win7-x86
+          path: release_win7/
