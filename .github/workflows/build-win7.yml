@@ -37,15 +37,15 @@ jobs:
           }
           Set-Content -Path "proxy/winmm.h" -Value ($lines -join "`r`n") -Encoding ASCII
 
-      - name: Build Release-ddraw and Release-winmm (Win32 / Win7 target)
+      - name: Build SDL3, Release-ddraw, and Release-winmm (Win32 / Win7 target)
         shell: pwsh
         run: |
-          $proj = (Get-ChildItem -Filter "*.vcxproj" -Recurse | Where-Object { $_.Name -notlike "*SDL*" } | Select-Object -First 1).FullName
-          if (-not $proj) { throw "No main .vcxproj file found." }
-          Write-Host "Building project: $proj"
+          # 1. Build SDL3 first under its native "Release|Win32" configuration
+          msbuild "thirdparty\SDL3\VisualC\SDL\SDL.vcxproj" /p:Configuration="Release" /p:Platform="Win32" /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
 
-          msbuild $proj /p:Configuration="Release-ddraw" /p:Platform="Win32" /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
-          msbuild $proj /p:Configuration="Release-winmm" /p:Platform="Win32" /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
+          # 2. Build bugger-up.vcxproj without re-triggering SDL3 with invalid configuration names
+          msbuild "bugger-up.vcxproj" /p:Configuration="Release-ddraw" /p:Platform="Win32" /p:BuildProjectReferences=false /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
+          msbuild "bugger-up.vcxproj" /p:Configuration="Release-winmm" /p:Platform="Win32" /p:BuildProjectReferences=false /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
 
       - name: Package Windows 7 DLLs
         shell: pwsh
@@ -53,7 +53,8 @@ jobs:
           New-Item -ItemType Directory -Force -Path "release_win7\ddraw_proxy" | Out-Null
           New-Item -ItemType Directory -Force -Path "release_win7\winmm_proxy" | Out-Null
 
-          Get-ChildItem -Path "_bin" -Recurse -Filter "SDL3.dll" | ForEach-Object {
+          # Copy SDL3.dll from SDL3's build output or _bin
+          Get-ChildItem -Path "." -Recurse -Filter "SDL3.dll" | Select-Object -First 1 | ForEach-Object {
             Copy-Item $_.FullName "release_win7\ddraw_proxy\" -Force
             Copy-Item $_.FullName "release_win7\winmm_proxy\" -Force
           }
