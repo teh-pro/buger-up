@@ -37,33 +37,18 @@ jobs:
           }
           Set-Content -Path "proxy/winmm.h" -Value ($lines -join "`r`n") -Encoding ASCII
 
-      - name: Build SDL3, Release-ddraw, and Release-winmm (Win32 / Win7 target)
+      - name: Build Release-ddraw and Release-winmm (Win32 / Win7 target)
         shell: pwsh
         run: |
-          # 1. Build SDL3 first under its native "Release|Win32" configuration
-          msbuild "thirdparty\SDL3\VisualC\SDL\SDL.vcxproj" /p:Configuration="Release" /p:Platform="Win32" /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
-
-          # 2. Build bugger-up.vcxproj without re-triggering SDL3 with invalid configuration names
           msbuild "bugger-up.vcxproj" /p:Configuration="Release-ddraw" /p:Platform="Win32" /p:BuildProjectReferences=false /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
           msbuild "bugger-up.vcxproj" /p:Configuration="Release-winmm" /p:Platform="Win32" /p:BuildProjectReferences=false /p:CL_MPCount=4 /p:AdditionalOptions="/D_WIN32_WINNT=0x0601 /DWINVER=0x0601"
 
       - name: Package Windows 7 DLLs
         shell: pwsh
         run: |
-          New-Item -ItemType Directory -Force -Path "release_win7\ddraw_proxy" | Out-Null
-          New-Item -ItemType Directory -Force -Path "release_win7\winmm_proxy" | Out-Null
-
-          # Copy SDL3.dll from SDL3's build output or _bin
-          Get-ChildItem -Path "." -Recurse -Filter "SDL3.dll" | Select-Object -First 1 | ForEach-Object {
-            Copy-Item $_.FullName "release_win7\ddraw_proxy\" -Force
-            Copy-Item $_.FullName "release_win7\winmm_proxy\" -Force
-          }
-
-          $ddraw = Get-ChildItem -Path "_bin" -Recurse -Filter "ddraw.dll" | Select-Object -First 1
-          $winmm = Get-ChildItem -Path "_bin" -Recurse -Filter "winmm.dll" | Select-Object -First 1
-
-          if ($ddraw) { Copy-Item $ddraw.FullName "release_win7\ddraw_proxy\" -Force }
-          if ($winmm) { Copy-Item $winmm.FullName "release_win7\winmm_proxy\" -Force }
+          New-Item -ItemType Directory -Force -Path "release_win7" | Out-Null
+          Copy-Item "_bin\Release\ddraw.dll" "release_win7\" -Force
+          Copy-Item "_bin\Release\winmm.dll" "release_win7\" -Force
 
       - name: Upload Windows 7 Artifact
         uses: actions/upload-artifact@v4
